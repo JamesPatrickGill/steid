@@ -9,7 +9,7 @@ use application::config::{AppConfig, RegistrationPolicy};
 use axum_extra::extract::cookie::Key;
 use infrastructure::password::StubHasher;
 use infrastructure::repository::sqlite::{
-    SqliteMembershipRepo, SqliteOrgRepo, SqliteUserRepo,
+    SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteUserRepo,
 };
 use infrastructure::web::AppState;
 
@@ -31,7 +31,8 @@ async fn main() {
 
     let users = SqliteUserRepo::new(pool.clone());
     let orgs = SqliteOrgRepo::new(pool.clone());
-    let memberships = SqliteMembershipRepo::new(pool);
+    let memberships = SqliteMembershipRepo::new(pool.clone());
+    let invites = SqliteInviteCodeRepo::new(pool);
     let hasher = StubHasher;
 
     bootstrap_owner(&config, &users, &orgs, &memberships, &hasher)
@@ -45,8 +46,12 @@ async fn main() {
 
     let state = AppState {
         users,
+        orgs,
+        memberships,
+        invites,
         hasher,
         cookie_key: Key::generate(),
+        config: config.clone(),
     };
 
     let addr = SocketAddr::from(([127, 0, 0, 1], 3000));

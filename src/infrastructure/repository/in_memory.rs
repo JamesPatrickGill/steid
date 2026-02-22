@@ -3,8 +3,10 @@ use std::sync::Mutex;
 use crate::domain::email::Email;
 use crate::domain::error::DomainError;
 use crate::domain::id::{OrgId, UserId};
+use crate::domain::invite::InviteCode;
 use crate::domain::membership::Membership;
 use crate::domain::org::Organization;
+use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::membership_repo::MembershipRepository;
 use crate::domain::repository::org_repo::OrgRepository;
 use crate::domain::repository::user_repo::UserRepository;
@@ -136,5 +138,55 @@ impl MembershipRepository for InMemoryMembershipRepo {
     async fn save(&self, membership: Membership) -> Result<(), DomainError> {
         self.data.lock().unwrap().push(membership);
         Ok(())
+    }
+}
+
+// --- InMemoryInviteCodeRepo ---
+
+pub struct InMemoryInviteCodeRepo {
+    data: Mutex<Vec<InviteCode>>,
+}
+
+impl InMemoryInviteCodeRepo {
+    pub fn new() -> Self {
+        Self {
+            data: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl InviteCodeRepository for InMemoryInviteCodeRepo {
+    async fn find_by_code(&self, code: &str) -> Result<Option<InviteCode>, DomainError> {
+        Ok(self
+            .data
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|i| i.code == code)
+            .cloned())
+    }
+
+    async fn save(&self, invite: InviteCode) -> Result<(), DomainError> {
+        self.data.lock().unwrap().push(invite);
+        Ok(())
+    }
+
+    async fn mark_used(&self, code: &str) -> Result<(), DomainError> {
+        let mut data = self.data.lock().unwrap();
+        if let Some(invite) = data.iter_mut().find(|i| i.code == code) {
+            invite.used = true;
+        }
+        Ok(())
+    }
+
+    async fn list_unused(&self) -> Result<Vec<InviteCode>, DomainError> {
+        Ok(self
+            .data
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|i| !i.used)
+            .cloned()
+            .collect())
     }
 }

@@ -2,6 +2,7 @@ pub mod actor;
 pub mod email;
 pub mod error;
 pub mod id;
+pub mod invite;
 pub mod membership;
 pub mod org;
 pub mod password;

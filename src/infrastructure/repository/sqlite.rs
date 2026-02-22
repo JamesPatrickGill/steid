@@ -2,10 +2,12 @@ use sqlx::{Row, SqlitePool};
 
 use crate::domain::email::Email;
 use crate::domain::error::DomainError;
-use crate::domain::id::{MembershipId, OrgId, UserId};
+use crate::domain::id::{InviteCodeId, MembershipId, OrgId, UserId};
+use crate::domain::invite::InviteCode;
 use crate::domain::membership::{Membership, Role};
 use crate::domain::org::Organization;
 use crate::domain::password::PasswordHash;
+use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::membership_repo::MembershipRepository;
 use crate::domain::repository::org_repo::OrgRepository;
 use crate::domain::repository::user_repo::UserRepository;
@@ -234,5 +236,68 @@ impl MembershipRepository for SqliteMembershipRepo {
             .await
             .map_err(to_internal)?;
         Ok(())
+    }
+}
+
+// --- SqliteInviteCodeRepo ---
+
+fn row_to_invite(row: &sqlx::sqlite::SqliteRow) -> InviteCode {
+    let id: String = row.get("id");
+    let code: String = row.get("code");
+    let used: i32 = row.get("used");
+    InviteCode {
+        id: InviteCodeId::new(id),
+        code,
+        used: used != 0,
+    }
+}
+
+#[derive(Clone)]
+pub struct SqliteInviteCodeRepo {
+    pool: SqlitePool,
+}
+
+impl SqliteInviteCodeRepo {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+}
+
+impl InviteCodeRepository for SqliteInviteCodeRepo {
+    async fn find_by_code(&self, code: &str) -> Result<Option<InviteCode>, DomainError> {
+        let row = sqlx::query("SELECT id, code, used FROM invite_codes WHERE code = ?")
+            .bind(code)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(to_internal)?;
+        Ok(row.map(|r| row_to_invite(&r)))
+    }
+
+    async fn save(&self, invite: InviteCode) -> Result<(), DomainError> {
+        sqlx::query("INSERT INTO invite_codes (id, code, used) VALUES (?, ?, ?)")
+            .bind(invite.id.as_str())
+            .bind(&invite.code)
+            .bind(invite.used as i32)
+            .execute(&self.pool)
+            .await
+            .map_err(to_internal)?;
+        Ok(())
+    }
+
+    async fn mark_used(&self, code: &str) -> Result<(), DomainError> {
+        sqlx::query("UPDATE invite_codes SET used = 1 WHERE code = ?")
+            .bind(code)
+            .execute(&self.pool)
+            .await
+            .map_err(to_internal)?;
+        Ok(())
+    }
+
+    async fn list_unused(&self) -> Result<Vec<InviteCode>, DomainError> {
+        let rows = sqlx::query("SELECT id, code, used FROM invite_codes WHERE used = 0")
+            .fetch_all(&self.pool)
+            .await
+            .map_err(to_internal)?;
+        Ok(rows.iter().map(|r| row_to_invite(r)).collect())
     }
 }

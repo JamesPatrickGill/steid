@@ -1,0 +1,5 @@
+CREATE TABLE invite_codes (
+    id TEXT PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE,
+    used INTEGER NOT NULL DEFAULT 0
+);

@@ -5,6 +5,7 @@ pub enum DomainError {
     AlreadyExists(String),
     Unauthorized,
     RegistrationClosed,
+    InvalidInviteCode,
     Internal(String),
 }
 
@@ -16,6 +17,7 @@ impl std::fmt::Display for DomainError {
             Self::AlreadyExists(msg) => write!(f, "already exists: {msg}"),
             Self::Unauthorized => write!(f, "unauthorized"),
             Self::RegistrationClosed => write!(f, "registration is closed"),
+            Self::InvalidInviteCode => write!(f, "invalid or used invite code"),
             Self::Internal(msg) => write!(f, "internal error: {msg}"),
         }
     }

@@ -19,6 +19,7 @@ impl RegistrationPolicy {
     }
 }
 
+#[derive(Clone)]
 pub struct AppConfig {
     pub registration: RegistrationPolicy,
     pub owner_email: String,

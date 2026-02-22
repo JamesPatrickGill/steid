@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}invites — steid{% endblock %}
+
+{% block content %}
+<h1>invite codes</h1>
+<form method="post" action="/invites">
+    <button type="submit">generate new code</button>
+</form>
+<h2>unused codes</h2>
+{% if codes.is_empty() %}
+<p>no unused codes.</p>
+{% else %}
+<ul>
+{% for code in codes %}
+    <li><code>{{ code }}</code></li>
+{% endfor %}
+</ul>
+{% endif %}
+<p><a href="/">back</a></p>
+{% endblock %}

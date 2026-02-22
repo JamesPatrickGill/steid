@@ -5,6 +5,7 @@ use crate::domain::error::DomainError;
 use crate::domain::id::{MembershipId, OrgId, UserId};
 use crate::domain::membership::{Membership, Role};
 use crate::domain::org::Organization;
+use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::membership_repo::MembershipRepository;
 use crate::domain::repository::org_repo::OrgRepository;
 use crate::domain::repository::user_repo::UserRepository;
@@ -14,6 +15,7 @@ pub struct RegisterUserInput {
     pub username: String,
     pub email: String,
     pub password: String,
+    pub invite_code: Option<String>,
 }
 
 pub async fn register_user(
@@ -22,10 +24,22 @@ pub async fn register_user(
     users: &impl UserRepository,
     orgs: &impl OrgRepository,
     memberships: &impl MembershipRepository,
+    invites: &impl InviteCodeRepository,
     hasher: &impl PasswordHasher,
 ) -> Result<UserId, DomainError> {
     if !policy.allows_registration() {
         return Err(DomainError::RegistrationClosed);
+    }
+
+    if *policy == RegistrationPolicy::Invite {
+        let code = input.invite_code.as_deref().ok_or(DomainError::InvalidInviteCode)?;
+        let invite = invites
+            .find_by_code(code)
+            .await?
+            .ok_or(DomainError::InvalidInviteCode)?;
+        if invite.used {
+            return Err(DomainError::InvalidInviteCode);
+        }
     }
 
     let email = Email::new(&input.email)?;
@@ -56,6 +70,10 @@ pub async fn register_user(
     orgs.save(org).await?;
     memberships.save(membership).await?;
 
+    if *policy == RegistrationPolicy::Invite {
+        invites.mark_used(input.invite_code.as_deref().unwrap()).await?;
+    }
+
     Ok(user_id)
 }
 
@@ -64,9 +82,10 @@ mod tests {
     use super::*;
     use crate::application::bootstrap::bootstrap_owner;
     use crate::application::config::AppConfig;
+    use crate::application::create_invite::create_invite;
     use crate::infrastructure::password::StubHasher;
     use crate::infrastructure::repository::in_memory::{
-        InMemoryMembershipRepo, InMemoryOrgRepo, InMemoryUserRepo,
+        InMemoryInviteCodeRepo, InMemoryMembershipRepo, InMemoryOrgRepo, InMemoryUserRepo,
     };
 
     fn open_policy() -> RegistrationPolicy {
@@ -78,6 +97,16 @@ mod tests {
             username: username.into(),
             email: email.into(),
             password: "password123".into(),
+            invite_code: None,
+        }
+    }
+
+    fn make_input_with_code(username: &str, email: &str, code: &str) -> RegisterUserInput {
+        RegisterUserInput {
+            username: username.into(),
+            email: email.into(),
+            password: "password123".into(),
+            invite_code: Some(code.into()),
         }
     }
 
@@ -87,6 +116,7 @@ mod tests {
         let users = InMemoryUserRepo::new();
         let orgs = InMemoryOrgRepo::new();
         let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
         let hasher = StubHasher;
 
         let err = register_user(
@@ -95,6 +125,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -108,6 +139,7 @@ mod tests {
         let users = InMemoryUserRepo::new();
         let orgs = InMemoryOrgRepo::new();
         let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
         let hasher = StubHasher;
 
         register_user(
@@ -116,6 +148,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -127,6 +160,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -140,6 +174,7 @@ mod tests {
         let users = InMemoryUserRepo::new();
         let orgs = InMemoryOrgRepo::new();
         let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
         let hasher = StubHasher;
 
         register_user(
@@ -148,6 +183,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -159,6 +195,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -172,6 +209,7 @@ mod tests {
         let users = InMemoryUserRepo::new();
         let orgs = InMemoryOrgRepo::new();
         let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
         let hasher = StubHasher;
 
         let user_id = register_user(
@@ -180,6 +218,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -206,6 +245,7 @@ mod tests {
         let users = InMemoryUserRepo::new();
         let orgs = InMemoryOrgRepo::new();
         let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
         let hasher = StubHasher;
 
         let err = register_user(
@@ -214,6 +254,7 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
             &hasher,
         )
         .await
@@ -226,6 +267,7 @@ mod tests {
         let users = InMemoryUserRepo::new();
         let orgs = InMemoryOrgRepo::new();
         let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
         let hasher = StubHasher;
 
         let config = AppConfig {
@@ -244,6 +286,149 @@ mod tests {
             &users,
             &orgs,
             &memberships,
+            &invites,
+            &hasher,
+        )
+        .await
+        .unwrap();
+
+        let user = users.find_by_id(&user_id).await.unwrap().unwrap();
+        assert_eq!(user.username, "alice");
+    }
+
+    // --- Invite policy tests ---
+
+    #[tokio::test]
+    async fn invite_policy_rejects_without_code() {
+        let policy = RegistrationPolicy::Invite;
+        let users = InMemoryUserRepo::new();
+        let orgs = InMemoryOrgRepo::new();
+        let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
+        let hasher = StubHasher;
+
+        let err = register_user(
+            &policy,
+            make_input("alice", "alice@test.com"),
+            &users,
+            &orgs,
+            &memberships,
+            &invites,
+            &hasher,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, DomainError::InvalidInviteCode);
+    }
+
+    #[tokio::test]
+    async fn invite_policy_rejects_bad_code() {
+        let policy = RegistrationPolicy::Invite;
+        let users = InMemoryUserRepo::new();
+        let orgs = InMemoryOrgRepo::new();
+        let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
+        let hasher = StubHasher;
+
+        let err = register_user(
+            &policy,
+            make_input_with_code("alice", "alice@test.com", "badcode1"),
+            &users,
+            &orgs,
+            &memberships,
+            &invites,
+            &hasher,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, DomainError::InvalidInviteCode);
+    }
+
+    #[tokio::test]
+    async fn invite_policy_accepts_valid_code() {
+        let policy = RegistrationPolicy::Invite;
+        let users = InMemoryUserRepo::new();
+        let orgs = InMemoryOrgRepo::new();
+        let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
+        let hasher = StubHasher;
+
+        let code = create_invite(&invites).await.unwrap();
+
+        let user_id = register_user(
+            &policy,
+            make_input_with_code("alice", "alice@test.com", &code),
+            &users,
+            &orgs,
+            &memberships,
+            &invites,
+            &hasher,
+        )
+        .await
+        .unwrap();
+
+        let user = users.find_by_id(&user_id).await.unwrap().unwrap();
+        assert_eq!(user.username, "alice");
+
+        // Code should be marked as used
+        let invite = invites.find_by_code(&code).await.unwrap().unwrap();
+        assert!(invite.used);
+    }
+
+    #[tokio::test]
+    async fn invite_policy_rejects_reused_code() {
+        let policy = RegistrationPolicy::Invite;
+        let users = InMemoryUserRepo::new();
+        let orgs = InMemoryOrgRepo::new();
+        let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
+        let hasher = StubHasher;
+
+        let code = create_invite(&invites).await.unwrap();
+
+        register_user(
+            &policy,
+            make_input_with_code("alice", "alice@test.com", &code),
+            &users,
+            &orgs,
+            &memberships,
+            &invites,
+            &hasher,
+        )
+        .await
+        .unwrap();
+
+        let err = register_user(
+            &policy,
+            make_input_with_code("bob", "bob@test.com", &code),
+            &users,
+            &orgs,
+            &memberships,
+            &invites,
+            &hasher,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, DomainError::InvalidInviteCode);
+    }
+
+    #[tokio::test]
+    async fn open_policy_ignores_invite_code() {
+        let policy = open_policy();
+        let users = InMemoryUserRepo::new();
+        let orgs = InMemoryOrgRepo::new();
+        let memberships = InMemoryMembershipRepo::new();
+        let invites = InMemoryInviteCodeRepo::new();
+        let hasher = StubHasher;
+
+        // Should work fine with a random invite_code that doesn't exist
+        let user_id = register_user(
+            &policy,
+            make_input_with_code("alice", "alice@test.com", "whatever"),
+            &users,
+            &orgs,
+            &memberships,
+            &invites,
             &hasher,
         )
         .await
