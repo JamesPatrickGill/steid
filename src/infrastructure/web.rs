@@ -1,8 +1,18 @@
-use axum::{Router, response::Html, routing::get};
+use askama::Template;
+use askama_web::WebTemplate;
+use axum::{Router, routing::get};
 use std::net::SocketAddr;
 
-async fn index() -> Html<&'static str> {
-    Html("<h1>steid</h1>")
+#[derive(Template, WebTemplate)]
+#[template(path = "index.html")]
+struct IndexTemplate {
+    name: String,
+}
+
+async fn index() -> IndexTemplate {
+    IndexTemplate {
+        name: "steid".to_string(),
+    }
 }
 
 pub fn router() -> Router {
