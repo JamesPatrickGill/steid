@@ -1,6 +1,6 @@
 use crate::domain::id::OrgId;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Organization {
     pub id: OrgId,
     pub name: String,

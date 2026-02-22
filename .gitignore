@@ -1,3 +1,6 @@
 /target
 /plans
 .claude
+*.db
+*.db-shm
+*.db-wal

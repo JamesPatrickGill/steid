@@ -6,7 +6,7 @@ pub enum Role {
     Member,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Membership {
     pub id: MembershipId,
     pub user_id: UserId,

@@ -4,6 +4,8 @@ pub enum DomainError {
     NotFound(String),
     AlreadyExists(String),
     Unauthorized,
+    RegistrationClosed,
+    Internal(String),
 }
 
 impl std::fmt::Display for DomainError {
@@ -13,6 +15,8 @@ impl std::fmt::Display for DomainError {
             Self::NotFound(msg) => write!(f, "not found: {msg}"),
             Self::AlreadyExists(msg) => write!(f, "already exists: {msg}"),
             Self::Unauthorized => write!(f, "unauthorized"),
+            Self::RegistrationClosed => write!(f, "registration is closed"),
+            Self::Internal(msg) => write!(f, "internal error: {msg}"),
         }
     }
 }

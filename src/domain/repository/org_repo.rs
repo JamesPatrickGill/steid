@@ -3,7 +3,7 @@ use crate::domain::id::OrgId;
 use crate::domain::org::Organization;
 
 pub trait OrgRepository {
-    fn find_by_id(&self, id: &OrgId) -> Result<Option<Organization>, DomainError>;
-    fn find_by_name(&self, name: &str) -> Result<Option<Organization>, DomainError>;
-    fn save(&self, org: Organization) -> Result<(), DomainError>;
+    async fn find_by_id(&self, id: &OrgId) -> Result<Option<Organization>, DomainError>;
+    async fn find_by_name(&self, name: &str) -> Result<Option<Organization>, DomainError>;
+    async fn save(&self, org: Organization) -> Result<(), DomainError>;
 }
