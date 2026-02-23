@@ -2,10 +2,8 @@ mod application;
 mod domain;
 mod infrastructure;
 
-use std::net::SocketAddr;
-
 use application::bootstrap::bootstrap_owner;
-use application::config::{AppConfig, RegistrationPolicy};
+use application::config::AppConfig;
 use axum_extra::extract::cookie::Key;
 use infrastructure::password::StubHasher;
 use infrastructure::repository::sqlite::{
@@ -15,19 +13,9 @@ use infrastructure::web::AppState;
 
 #[tokio::main]
 async fn main() {
-    let config = AppConfig {
-        registration: RegistrationPolicy::from_str(
-            &std::env::var("STEID_REGISTRATION").unwrap_or_default(),
-        ),
-        owner_email: std::env::var("STEID_OWNER_EMAIL")
-            .unwrap_or_else(|_| "admin@localhost.dev".into()),
-        owner_password: std::env::var("STEID_OWNER_PASSWORD")
-            .unwrap_or_else(|_| "changeme".into()),
-        owner_username: std::env::var("STEID_OWNER_USERNAME")
-            .unwrap_or_else(|_| "admin".into()),
-    };
+    let config = AppConfig::load();
 
-    let pool = infrastructure::database::connect("sqlite:steid.db?mode=rwc").await;
+    let pool = infrastructure::database::connect(&config.database_url).await;
 
     let users = SqliteUserRepo::new(pool.clone());
     let orgs = SqliteOrgRepo::new(pool.clone());
@@ -54,7 +42,10 @@ async fn main() {
         config: config.clone(),
     };
 
-    let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
+    let addr: std::net::SocketAddr = config
+        .listen_addr
+        .parse()
+        .expect("invalid STEID_LISTEN_ADDR");
     println!("listening on {addr}");
     infrastructure::web::serve(addr, state).await;
 }

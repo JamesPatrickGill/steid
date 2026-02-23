@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 askama = "0.15"
 askama_web = { version = "0.15", features = ["axum-0.8"] }
+dotenvy = "0.15"
+envy = "0.4"
 axum = "0.8"
 axum-extra = { version = "0.10", features = ["cookie-signed"] }
 serde = { version = "1", features = ["derive"] }

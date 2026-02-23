@@ -275,6 +275,7 @@ mod tests {
             owner_email: "owner@test.com".into(),
             owner_password: "secret".into(),
             owner_username: "owner".into(),
+            ..AppConfig::default()
         };
         bootstrap_owner(&config, &users, &orgs, &memberships, &hasher)
             .await

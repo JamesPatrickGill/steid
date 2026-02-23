@@ -46,7 +46,6 @@ pub async fn bootstrap_owner(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::config::RegistrationPolicy;
     use crate::infrastructure::password::StubHasher;
     use crate::infrastructure::repository::in_memory::{
         InMemoryMembershipRepo, InMemoryOrgRepo, InMemoryUserRepo,
@@ -54,10 +53,10 @@ mod tests {
 
     fn test_config() -> AppConfig {
         AppConfig {
-            registration: RegistrationPolicy::Personal,
             owner_email: "owner@test.com".into(),
             owner_password: "secret".into(),
             owner_username: "owner".into(),
+            ..AppConfig::default()
         }
     }
 
