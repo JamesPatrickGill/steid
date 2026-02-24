@@ -43,12 +43,14 @@ impl FromRef<AppState> for Key {
 #[template(path = "index.html")]
 struct IndexTemplate {
     name: String,
+    show_invites: bool,
 }
 
 #[derive(Template, WebTemplate)]
 #[template(path = "login.html")]
 struct LoginTemplate {
     error: Option<String>,
+    show_register: bool,
 }
 
 #[derive(Template, WebTemplate)]
@@ -99,11 +101,15 @@ async fn index_handler(
 
     Ok(IndexTemplate {
         name: user.username,
+        show_invites: state.config.registration.allows_invites(),
     })
 }
 
-async fn login_page() -> LoginTemplate {
-    LoginTemplate { error: None }
+async fn login_page(State(state): State<AppState>) -> LoginTemplate {
+    LoginTemplate {
+        error: None,
+        show_register: state.config.registration.allows_registration(),
+    }
 }
 
 async fn login_submit(
@@ -128,6 +134,7 @@ async fn login_submit(
         }
         Err(_) => Err(LoginTemplate {
             error: Some("invalid username or password".into()),
+            show_register: state.config.registration.allows_registration(),
         }),
     }
 }
@@ -143,6 +150,10 @@ async fn invites_page(
 ) -> Result<InvitesTemplate, Redirect> {
     jar.get(COOKIE_NAME).ok_or(Redirect::to("/login"))?;
 
+    if !state.config.registration.allows_invites() {
+        return Err(Redirect::to("/"));
+    }
+
     let unused = state.invites.list_unused().await.unwrap_or_default();
     let codes = unused.into_iter().map(|i| i.code).collect();
 
@@ -154,6 +165,10 @@ async fn invites_create(
     State(state): State<AppState>,
 ) -> Result<Redirect, Redirect> {
     jar.get(COOKIE_NAME).ok_or(Redirect::to("/login"))?;
+
+    if !state.config.registration.allows_invites() {
+        return Err(Redirect::to("/"));
+    }
 
     create_invite(&state.invites).await.ok();
 

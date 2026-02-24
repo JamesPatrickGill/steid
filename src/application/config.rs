@@ -18,6 +18,10 @@ impl RegistrationPolicy {
     pub fn allows_registration(&self) -> bool {
         matches!(self, Self::Invite | Self::Open)
     }
+
+    pub fn allows_invites(&self) -> bool {
+        matches!(self, Self::Invite)
+    }
 }
 
 fn default_registration() -> RegistrationPolicy {
