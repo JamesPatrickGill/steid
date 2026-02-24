@@ -1,9 +1,10 @@
 use askama::Template;
 use askama_web::WebTemplate;
-use axum::extract::{FromRef, State};
+use axum::extract::{FromRef, FromRequestParts, State};
 use axum::response::Redirect;
 use axum::{Form, Router, routing::get};
 use axum_extra::extract::cookie::{Cookie, Key, SignedCookieJar};
+use axum::http::request::Parts;
 use serde::Deserialize;
 use std::net::SocketAddr;
 
@@ -11,9 +12,11 @@ use crate::application::config::{AppConfig, RegistrationPolicy};
 use crate::application::create_invite::create_invite;
 use crate::application::login::{LoginInput, login};
 use crate::application::register_user::{RegisterUserInput, register_user};
+use crate::domain::id::UserId;
 use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::user_repo::UserRepository;
-use crate::infrastructure::password::StubHasher;
+use crate::domain::user::User;
+use crate::infrastructure::password::Argon2Hasher;
 use crate::infrastructure::repository::sqlite::{
     SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteUserRepo,
 };
@@ -26,7 +29,7 @@ pub struct AppState {
     pub orgs: SqliteOrgRepo,
     pub memberships: SqliteMembershipRepo,
     pub invites: SqliteInviteCodeRepo,
-    pub hasher: StubHasher,
+    pub hasher: Argon2Hasher,
     pub cookie_key: Key,
     pub config: AppConfig,
 }
@@ -34,6 +37,36 @@ pub struct AppState {
 impl FromRef<AppState> for Key {
     fn from_ref(state: &AppState) -> Self {
         state.cookie_key.clone()
+    }
+}
+
+pub struct AuthUser(User);
+
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = Redirect;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let jar: SignedCookieJar<Key> = SignedCookieJar::from_request_parts(parts, state)
+            .await
+            .map_err(|_| Redirect::to("/login"))?;
+
+        let uid = jar
+            .get(COOKIE_NAME)
+            .map(|c| c.value().to_string())
+            .ok_or(Redirect::to("/login"))?;
+
+        let user = state
+            .users
+            .find_by_id(&UserId::new(uid))
+            .await
+            .ok()
+            .flatten()
+            .ok_or(Redirect::to("/login"))?;
+
+        Ok(AuthUser(user))
     }
 }
 
@@ -83,26 +116,13 @@ struct RegisterForm {
 }
 
 async fn index_handler(
-    jar: SignedCookieJar,
+    AuthUser(user): AuthUser,
     State(state): State<AppState>,
-) -> Result<IndexTemplate, Redirect> {
-    let uid = jar
-        .get(COOKIE_NAME)
-        .map(|c| c.value().to_string())
-        .ok_or(Redirect::to("/login"))?;
-
-    let user = state
-        .users
-        .find_by_id(&crate::domain::id::UserId::new(uid))
-        .await
-        .ok()
-        .flatten()
-        .ok_or(Redirect::to("/login"))?;
-
-    Ok(IndexTemplate {
+) -> IndexTemplate {
+    IndexTemplate {
         name: user.username,
         show_invites: state.config.registration.allows_invites(),
-    })
+    }
 }
 
 async fn login_page(State(state): State<AppState>) -> LoginTemplate {
@@ -145,11 +165,9 @@ async fn logout_handler(jar: SignedCookieJar) -> (SignedCookieJar, Redirect) {
 }
 
 async fn invites_page(
-    jar: SignedCookieJar,
+    AuthUser(_user): AuthUser,
     State(state): State<AppState>,
 ) -> Result<InvitesTemplate, Redirect> {
-    jar.get(COOKIE_NAME).ok_or(Redirect::to("/login"))?;
-
     if !state.config.registration.allows_invites() {
         return Err(Redirect::to("/"));
     }
@@ -161,11 +179,9 @@ async fn invites_page(
 }
 
 async fn invites_create(
-    jar: SignedCookieJar,
+    AuthUser(_user): AuthUser,
     State(state): State<AppState>,
 ) -> Result<Redirect, Redirect> {
-    jar.get(COOKIE_NAME).ok_or(Redirect::to("/login"))?;
-
     if !state.config.registration.allows_invites() {
         return Err(Redirect::to("/"));
     }

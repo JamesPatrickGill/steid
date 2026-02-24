@@ -5,7 +5,7 @@ mod infrastructure;
 use application::bootstrap::bootstrap_owner;
 use application::config::AppConfig;
 use axum_extra::extract::cookie::Key;
-use infrastructure::password::StubHasher;
+use infrastructure::password::Argon2Hasher;
 use infrastructure::repository::sqlite::{
     SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteUserRepo,
 };
@@ -21,7 +21,7 @@ async fn main() {
     let orgs = SqliteOrgRepo::new(pool.clone());
     let memberships = SqliteMembershipRepo::new(pool.clone());
     let invites = SqliteInviteCodeRepo::new(pool);
-    let hasher = StubHasher;
+    let hasher = Argon2Hasher;
 
     bootstrap_owner(&config, &users, &orgs, &memberships, &hasher)
         .await
