@@ -1,6 +1,7 @@
 use askama::Template;
 use askama_web::WebTemplate;
-use axum::extract::{FromRef, FromRequestParts, State};
+use axum::extract::{FromRef, FromRequestParts, Path, State};
+use axum::http::StatusCode;
 use axum::response::Redirect;
 use axum::{Form, Router, routing::get};
 use axum_extra::extract::cookie::{Cookie, Key, SignedCookieJar};
@@ -99,6 +100,16 @@ struct RegisterTemplate {
     show_invite_code: bool,
 }
 
+#[derive(Template, WebTemplate)]
+#[template(path = "profile.html")]
+struct ProfileTemplate {
+    username: String,
+}
+
+#[derive(Template, WebTemplate)]
+#[template(path = "not_found.html")]
+struct NotFoundTemplate;
+
 // --- Handlers ---
 
 #[derive(Deserialize)]
@@ -125,11 +136,19 @@ async fn index_handler(
     }
 }
 
-async fn login_page(State(state): State<AppState>) -> LoginTemplate {
-    LoginTemplate {
+async fn login_page(
+    jar: SignedCookieJar,
+    State(state): State<AppState>,
+) -> Result<Redirect, LoginTemplate> {
+    if let Some(uid) = jar.get(COOKIE_NAME).map(|c| c.value().to_string()) {
+        if let Some(user) = state.users.find_by_id(&UserId::new(uid)).await.ok().flatten() {
+            return Ok(Redirect::to(&format!("/{}", user.username)));
+        }
+    }
+    Err(LoginTemplate {
         error: None,
         show_register: state.config.registration.allows_registration(),
-    }
+    })
 }
 
 async fn login_submit(
@@ -137,9 +156,10 @@ async fn login_submit(
     State(state): State<AppState>,
     Form(form): Form<LoginForm>,
 ) -> Result<(SignedCookieJar, Redirect), LoginTemplate> {
+    let username = form.username;
     let result = login(
         LoginInput {
-            username: form.username,
+            username: username.clone(),
             password: form.password,
         },
         &state.users,
@@ -150,7 +170,7 @@ async fn login_submit(
     match result {
         Ok(user_id) => {
             let jar = jar.add(Cookie::new(COOKIE_NAME, user_id.to_string()));
-            Ok((jar, Redirect::to("/")))
+            Ok((jar, Redirect::to(&format!("/{username}"))))
         }
         Err(_) => Err(LoginTemplate {
             error: Some("invalid username or password".into()),
@@ -235,6 +255,22 @@ async fn register_submit(
     }
 }
 
+async fn profile_handler(
+    Path(username): Path<String>,
+    State(state): State<AppState>,
+) -> Result<ProfileTemplate, (StatusCode, NotFoundTemplate)> {
+    state
+        .users
+        .find_by_username(&username)
+        .await
+        .ok()
+        .flatten()
+        .map(|user| ProfileTemplate {
+            username: user.username,
+        })
+        .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(index_handler))
@@ -242,6 +278,7 @@ pub fn router(state: AppState) -> Router {
         .route("/logout", get(logout_handler))
         .route("/invites", get(invites_page).post(invites_create))
         .route("/register", get(register_page).post(register_submit))
+        .route("/{username}", get(profile_handler))
         .with_state(state)
 }
 
