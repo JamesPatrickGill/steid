@@ -22,12 +22,14 @@ fn row_to_user(row: &sqlx::sqlite::SqliteRow) -> Result<User, DomainError> {
     let username: String = row.get("username");
     let email_str: String = row.get("email");
     let password_hash: String = row.get("password_hash");
+    let personal_org_id: String = row.get("personal_org_id");
     let email = Email::new(&email_str)?;
     Ok(User::new(
         UserId::new(id),
         username,
         email,
         PasswordHash::new(password_hash),
+        OrgId::new(personal_org_id),
     ))
 }
 
@@ -80,7 +82,7 @@ impl SqliteUserRepo {
 
 impl UserRepository for SqliteUserRepo {
     async fn find_by_id(&self, id: &UserId) -> Result<Option<User>, DomainError> {
-        let row = sqlx::query("SELECT id, username, email, password_hash FROM users WHERE id = ?")
+        let row = sqlx::query("SELECT id, username, email, password_hash, personal_org_id FROM users WHERE id = ?")
             .bind(id.as_str())
             .fetch_optional(&self.pool)
             .await
@@ -90,7 +92,7 @@ impl UserRepository for SqliteUserRepo {
 
     async fn find_by_email(&self, email: &Email) -> Result<Option<User>, DomainError> {
         let row =
-            sqlx::query("SELECT id, username, email, password_hash FROM users WHERE email = ?")
+            sqlx::query("SELECT id, username, email, password_hash, personal_org_id FROM users WHERE email = ?")
                 .bind(email.as_str())
                 .fetch_optional(&self.pool)
                 .await
@@ -100,7 +102,7 @@ impl UserRepository for SqliteUserRepo {
 
     async fn find_by_username(&self, username: &str) -> Result<Option<User>, DomainError> {
         let row =
-            sqlx::query("SELECT id, username, email, password_hash FROM users WHERE username = ?")
+            sqlx::query("SELECT id, username, email, password_hash, personal_org_id FROM users WHERE username = ?")
                 .bind(username)
                 .fetch_optional(&self.pool)
                 .await
@@ -110,12 +112,13 @@ impl UserRepository for SqliteUserRepo {
 
     async fn save(&self, user: User) -> Result<(), DomainError> {
         sqlx::query(
-            "INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)",
+            "INSERT INTO users (id, username, email, password_hash, personal_org_id) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(user.id.as_str())
         .bind(&user.username)
         .bind(user.email.as_str())
         .bind(user.password_hash.as_str())
+        .bind(user.personal_org_id.as_str())
         .execute(&self.pool)
         .await
         .map_err(to_internal)?;

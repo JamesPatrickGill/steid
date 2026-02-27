@@ -15,6 +15,7 @@ use crate::application::login::{LoginInput, login};
 use crate::application::register_user::{RegisterUserInput, register_user};
 use crate::domain::id::UserId;
 use crate::domain::repository::invite_repo::InviteCodeRepository;
+use crate::domain::repository::org_repo::OrgRepository;
 use crate::domain::repository::user_repo::UserRepository;
 use crate::domain::user::User;
 use crate::infrastructure::password::Argon2Hasher;
@@ -103,7 +104,8 @@ struct RegisterTemplate {
 #[derive(Template, WebTemplate)]
 #[template(path = "profile.html")]
 struct ProfileTemplate {
-    username: String,
+    name: String,
+    display_name: String,
 }
 
 #[derive(Template, WebTemplate)]
@@ -256,17 +258,18 @@ async fn register_submit(
 }
 
 async fn profile_handler(
-    Path(username): Path<String>,
+    Path(owner): Path<String>,
     State(state): State<AppState>,
 ) -> Result<ProfileTemplate, (StatusCode, NotFoundTemplate)> {
     state
-        .users
-        .find_by_username(&username)
+        .orgs
+        .find_by_name(&owner)
         .await
         .ok()
         .flatten()
-        .map(|user| ProfileTemplate {
-            username: user.username,
+        .map(|org| ProfileTemplate {
+            name: org.name,
+            display_name: org.display_name,
         })
         .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))
 }
@@ -278,7 +281,7 @@ pub fn router(state: AppState) -> Router {
         .route("/logout", get(logout_handler))
         .route("/invites", get(invites_page).post(invites_create))
         .route("/register", get(register_page).post(register_submit))
-        .route("/{username}", get(profile_handler))
+        .route("/{owner}", get(profile_handler))
         .with_state(state)
 }
 

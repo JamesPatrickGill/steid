@@ -62,6 +62,7 @@ pub async fn register_user(
         input.username.clone(),
         email,
         password_hash,
+        org_id.clone(),
     );
     let org = Organization::new(org_id.clone(), input.username.clone(), input.username);
     let membership = Membership::new(membership_id, user_id.clone(), org_id, Role::Owner);

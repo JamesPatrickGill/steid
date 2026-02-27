@@ -28,7 +28,7 @@ pub async fn bootstrap_owner(
     let org_id = OrgId::new(uuid::Uuid::new_v4().to_string());
     let membership_id = MembershipId::new(uuid::Uuid::new_v4().to_string());
 
-    let user = User::new(user_id.clone(), config.owner_username.clone(), email, password_hash);
+    let user = User::new(user_id.clone(), config.owner_username.clone(), email, password_hash, org_id.clone());
     let org = Organization::new(
         org_id.clone(),
         config.owner_username.clone(),
