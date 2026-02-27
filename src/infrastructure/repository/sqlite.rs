@@ -2,14 +2,16 @@ use sqlx::{Row, SqlitePool};
 
 use crate::domain::email::Email;
 use crate::domain::error::DomainError;
-use crate::domain::id::{InviteCodeId, MembershipId, OrgId, UserId};
+use crate::domain::id::{InviteCodeId, MembershipId, OrgId, RepoId, UserId};
 use crate::domain::invite::InviteCode;
 use crate::domain::membership::{Membership, Role};
 use crate::domain::org::Organization;
 use crate::domain::password::PasswordHash;
+use crate::domain::repo::{Repository, Visibility};
 use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::membership_repo::MembershipRepository;
 use crate::domain::repository::org_repo::OrgRepository;
+use crate::domain::repository::repo_repo::RepoRepository;
 use crate::domain::repository::user_repo::UserRepository;
 use crate::domain::user::User;
 
@@ -302,5 +304,102 @@ impl InviteCodeRepository for SqliteInviteCodeRepo {
             .await
             .map_err(to_internal)?;
         Ok(rows.iter().map(|r| row_to_invite(r)).collect())
+    }
+}
+
+// --- SqliteRepoRepo ---
+
+fn visibility_to_str(v: &Visibility) -> &'static str {
+    match v {
+        Visibility::Public => "public",
+        Visibility::Private => "private",
+    }
+}
+
+fn str_to_visibility(s: &str) -> Visibility {
+    match s {
+        "private" => Visibility::Private,
+        _ => Visibility::Public,
+    }
+}
+
+fn row_to_repo(row: &sqlx::sqlite::SqliteRow) -> Repository {
+    let id: String = row.get("id");
+    let org_id: String = row.get("org_id");
+    let name: String = row.get("name");
+    let description: String = row.get("description");
+    let visibility: String = row.get("visibility");
+    Repository::new(
+        RepoId::new(id),
+        OrgId::new(org_id),
+        name,
+        description,
+        str_to_visibility(&visibility),
+    )
+}
+
+#[derive(Clone)]
+pub struct SqliteRepoRepo {
+    pool: SqlitePool,
+}
+
+impl SqliteRepoRepo {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+}
+
+impl RepoRepository for SqliteRepoRepo {
+    async fn find_by_id(&self, id: &RepoId) -> Result<Option<Repository>, DomainError> {
+        let row = sqlx::query(
+            "SELECT id, org_id, name, description, visibility FROM repositories WHERE id = ?",
+        )
+        .bind(id.as_str())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(to_internal)?;
+        Ok(row.map(|r| row_to_repo(&r)))
+    }
+
+    async fn find_by_org_and_name(
+        &self,
+        org_id: &OrgId,
+        name: &str,
+    ) -> Result<Option<Repository>, DomainError> {
+        let row = sqlx::query(
+            "SELECT id, org_id, name, description, visibility FROM repositories WHERE org_id = ? AND name = ?",
+        )
+        .bind(org_id.as_str())
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(to_internal)?;
+        Ok(row.map(|r| row_to_repo(&r)))
+    }
+
+    async fn list_by_org(&self, org_id: &OrgId) -> Result<Vec<Repository>, DomainError> {
+        let rows = sqlx::query(
+            "SELECT id, org_id, name, description, visibility FROM repositories WHERE org_id = ?",
+        )
+        .bind(org_id.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(to_internal)?;
+        Ok(rows.iter().map(|r| row_to_repo(r)).collect())
+    }
+
+    async fn save(&self, repo: Repository) -> Result<(), DomainError> {
+        sqlx::query(
+            "INSERT INTO repositories (id, org_id, name, description, visibility) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(repo.id.as_str())
+        .bind(repo.org_id.as_str())
+        .bind(&repo.name)
+        .bind(&repo.description)
+        .bind(visibility_to_str(&repo.visibility))
+        .execute(&self.pool)
+        .await
+        .map_err(to_internal)?;
+        Ok(())
     }
 }

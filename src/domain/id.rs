@@ -25,3 +25,4 @@ typed_id!(UserId);
 typed_id!(OrgId);
 typed_id!(MembershipId);
 typed_id!(InviteCodeId);
+typed_id!(RepoId);

@@ -2,13 +2,15 @@ use std::sync::Mutex;
 
 use crate::domain::email::Email;
 use crate::domain::error::DomainError;
-use crate::domain::id::{OrgId, UserId};
+use crate::domain::id::{OrgId, RepoId, UserId};
 use crate::domain::invite::InviteCode;
 use crate::domain::membership::Membership;
 use crate::domain::org::Organization;
+use crate::domain::repo::Repository;
 use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::membership_repo::MembershipRepository;
 use crate::domain::repository::org_repo::OrgRepository;
+use crate::domain::repository::repo_repo::RepoRepository;
 use crate::domain::repository::user_repo::UserRepository;
 use crate::domain::user::User;
 
@@ -188,5 +190,55 @@ impl InviteCodeRepository for InMemoryInviteCodeRepo {
             .filter(|i| !i.used)
             .cloned()
             .collect())
+    }
+}
+
+// --- InMemoryRepoRepo ---
+
+pub struct InMemoryRepoRepo {
+    data: Mutex<Vec<Repository>>,
+}
+
+impl InMemoryRepoRepo {
+    pub fn new() -> Self {
+        Self {
+            data: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl RepoRepository for InMemoryRepoRepo {
+    async fn find_by_id(&self, id: &RepoId) -> Result<Option<Repository>, DomainError> {
+        Ok(self.data.lock().unwrap().iter().find(|r| r.id == *id).cloned())
+    }
+
+    async fn find_by_org_and_name(
+        &self,
+        org_id: &OrgId,
+        name: &str,
+    ) -> Result<Option<Repository>, DomainError> {
+        Ok(self
+            .data
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|r| r.org_id == *org_id && r.name == name)
+            .cloned())
+    }
+
+    async fn list_by_org(&self, org_id: &OrgId) -> Result<Vec<Repository>, DomainError> {
+        Ok(self
+            .data
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.org_id == *org_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn save(&self, repo: Repository) -> Result<(), DomainError> {
+        self.data.lock().unwrap().push(repo);
+        Ok(())
     }
 }

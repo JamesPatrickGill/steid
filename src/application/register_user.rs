@@ -67,8 +67,8 @@ pub async fn register_user(
     let org = Organization::new(org_id.clone(), input.username.clone(), input.username);
     let membership = Membership::new(membership_id, user_id.clone(), org_id, Role::Owner);
 
-    users.save(user).await?;
     orgs.save(org).await?;
+    users.save(user).await?;
     memberships.save(membership).await?;
 
     if *policy == RegistrationPolicy::Invite {

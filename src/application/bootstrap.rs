@@ -36,8 +36,8 @@ pub async fn bootstrap_owner(
     );
     let membership = Membership::new(membership_id, user_id, org_id, Role::Owner);
 
-    users.save(user).await?;
     orgs.save(org).await?;
+    users.save(user).await?;
     memberships.save(membership).await?;
 
     Ok(())

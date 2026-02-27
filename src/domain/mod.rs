@@ -6,5 +6,6 @@ pub mod invite;
 pub mod membership;
 pub mod org;
 pub mod password;
+pub mod repo;
 pub mod repository;
 pub mod user;

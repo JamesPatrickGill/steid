@@ -5,4 +5,25 @@
 {% block content %}
 <h1>{{ display_name }}</h1>
 <p>@{{ name }}</p>
+
+{% if is_owner %}
+<p>
+{% if show_invites %}<a href="/invites">invite codes</a> | {% endif %}
+<a href="/logout">logout</a>
+</p>
+{% endif %}
+
+<h2>Repositories</h2>
+{% if is_owner %}
+<p><a href="/{{ name }}/repo/new">New repository</a></p>
+{% endif %}
+{% if repos.is_empty() %}
+<p>No repositories yet.</p>
+{% else %}
+<ul>
+{% for repo in repos %}
+    <li><a href="/{{ name }}/repo/{{ repo.name }}">{{ repo.name }}</a> — {{ repo.description }}</li>
+{% endfor %}
+</ul>
+{% endif %}
 {% endblock %}

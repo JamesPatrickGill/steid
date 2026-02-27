@@ -7,7 +7,7 @@ use application::config::AppConfig;
 use axum_extra::extract::cookie::Key;
 use infrastructure::password::Argon2Hasher;
 use infrastructure::repository::sqlite::{
-    SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteUserRepo,
+    SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteRepoRepo, SqliteUserRepo,
 };
 use infrastructure::web::AppState;
 
@@ -20,7 +20,8 @@ async fn main() {
     let users = SqliteUserRepo::new(pool.clone());
     let orgs = SqliteOrgRepo::new(pool.clone());
     let memberships = SqliteMembershipRepo::new(pool.clone());
-    let invites = SqliteInviteCodeRepo::new(pool);
+    let invites = SqliteInviteCodeRepo::new(pool.clone());
+    let repos = SqliteRepoRepo::new(pool);
     let hasher = Argon2Hasher;
 
     bootstrap_owner(&config, &users, &orgs, &memberships, &hasher)
@@ -37,6 +38,7 @@ async fn main() {
         orgs,
         memberships,
         invites,
+        repos,
         hasher,
         cookie_key: Key::generate(),
         config: config.clone(),

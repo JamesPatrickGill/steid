@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}{{ owner }}/{{ name }} — steid{% endblock %}
+
+{% block content %}
+<h1>{{ owner }}/{{ name }}</h1>
+{% if !description.is_empty() %}
+<p>{{ description }}</p>
+{% endif %}
+<p><em>{{ visibility }}</em></p>
+{% endblock %}

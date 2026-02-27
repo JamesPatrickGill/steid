@@ -11,16 +11,19 @@ use std::net::SocketAddr;
 
 use crate::application::config::{AppConfig, RegistrationPolicy};
 use crate::application::create_invite::create_invite;
+use crate::application::create_repo::{CreateRepoInput, create_repo};
 use crate::application::login::{LoginInput, login};
 use crate::application::register_user::{RegisterUserInput, register_user};
 use crate::domain::id::UserId;
+use crate::domain::repo::Visibility;
 use crate::domain::repository::invite_repo::InviteCodeRepository;
 use crate::domain::repository::org_repo::OrgRepository;
+use crate::domain::repository::repo_repo::RepoRepository;
 use crate::domain::repository::user_repo::UserRepository;
 use crate::domain::user::User;
 use crate::infrastructure::password::Argon2Hasher;
 use crate::infrastructure::repository::sqlite::{
-    SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteUserRepo,
+    SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteRepoRepo, SqliteUserRepo,
 };
 
 const COOKIE_NAME: &str = "steid_uid";
@@ -31,6 +34,7 @@ pub struct AppState {
     pub orgs: SqliteOrgRepo,
     pub memberships: SqliteMembershipRepo,
     pub invites: SqliteInviteCodeRepo,
+    pub repos: SqliteRepoRepo,
     pub hasher: Argon2Hasher,
     pub cookie_key: Key,
     pub config: AppConfig,
@@ -75,13 +79,6 @@ impl FromRequestParts<AppState> for AuthUser {
 // --- Templates ---
 
 #[derive(Template, WebTemplate)]
-#[template(path = "index.html")]
-struct IndexTemplate {
-    name: String,
-    show_invites: bool,
-}
-
-#[derive(Template, WebTemplate)]
 #[template(path = "login.html")]
 struct LoginTemplate {
     error: Option<String>,
@@ -101,11 +98,34 @@ struct RegisterTemplate {
     show_invite_code: bool,
 }
 
+struct RepoInfo {
+    name: String,
+    description: String,
+}
+
 #[derive(Template, WebTemplate)]
 #[template(path = "profile.html")]
 struct ProfileTemplate {
     name: String,
     display_name: String,
+    repos: Vec<RepoInfo>,
+    is_owner: bool,
+    show_invites: bool,
+}
+
+#[derive(Template, WebTemplate)]
+#[template(path = "new_repo.html")]
+struct NewRepoTemplate {
+    error: Option<String>,
+}
+
+#[derive(Template, WebTemplate)]
+#[template(path = "repo.html")]
+struct RepoTemplate {
+    owner: String,
+    name: String,
+    description: String,
+    visibility: String,
 }
 
 #[derive(Template, WebTemplate)]
@@ -128,14 +148,23 @@ struct RegisterForm {
     invite_code: Option<String>,
 }
 
+async fn resolve_org_name(state: &AppState, user: &User) -> String {
+    state
+        .orgs
+        .find_by_id(&user.personal_org_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|o| o.name)
+        .unwrap_or_default()
+}
+
 async fn index_handler(
     AuthUser(user): AuthUser,
     State(state): State<AppState>,
-) -> IndexTemplate {
-    IndexTemplate {
-        name: user.username,
-        show_invites: state.config.registration.allows_invites(),
-    }
+) -> Redirect {
+    let org_name = resolve_org_name(&state, &user).await;
+    Redirect::to(&format!("/{org_name}"))
 }
 
 async fn login_page(
@@ -144,7 +173,8 @@ async fn login_page(
 ) -> Result<Redirect, LoginTemplate> {
     if let Some(uid) = jar.get(COOKIE_NAME).map(|c| c.value().to_string()) {
         if let Some(user) = state.users.find_by_id(&UserId::new(uid)).await.ok().flatten() {
-            return Ok(Redirect::to(&format!("/{}", user.username)));
+            let org_name = resolve_org_name(&state, &user).await;
+            return Ok(Redirect::to(&format!("/{org_name}")));
         }
     }
     Err(LoginTemplate {
@@ -158,10 +188,9 @@ async fn login_submit(
     State(state): State<AppState>,
     Form(form): Form<LoginForm>,
 ) -> Result<(SignedCookieJar, Redirect), LoginTemplate> {
-    let username = form.username;
     let result = login(
         LoginInput {
-            username: username.clone(),
+            username: form.username,
             password: form.password,
         },
         &state.users,
@@ -171,8 +200,16 @@ async fn login_submit(
 
     match result {
         Ok(user_id) => {
+            let user = state
+                .users
+                .find_by_id(&user_id)
+                .await
+                .ok()
+                .flatten()
+                .unwrap();
+            let org_name = resolve_org_name(&state, &user).await;
             let jar = jar.add(Cookie::new(COOKIE_NAME, user_id.to_string()));
-            Ok((jar, Redirect::to(&format!("/{username}"))))
+            Ok((jar, Redirect::to(&format!("/{org_name}"))))
         }
         Err(_) => Err(LoginTemplate {
             error: Some("invalid username or password".into()),
@@ -258,20 +295,153 @@ async fn register_submit(
 }
 
 async fn profile_handler(
+    jar: SignedCookieJar,
     Path(owner): Path<String>,
     State(state): State<AppState>,
 ) -> Result<ProfileTemplate, (StatusCode, NotFoundTemplate)> {
-    state
+    let org = state
         .orgs
         .find_by_name(&owner)
         .await
         .ok()
         .flatten()
-        .map(|org| ProfileTemplate {
-            name: org.name,
-            display_name: org.display_name,
+        .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))?;
+
+    let repos = state
+        .repos
+        .list_by_org(&org.id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| RepoInfo {
+            name: r.name,
+            description: r.description,
         })
-        .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))
+        .collect();
+
+    let is_owner = if let Some(uid) = jar.get(COOKIE_NAME).map(|c| c.value().to_string()) {
+        state
+            .users
+            .find_by_id(&UserId::new(uid))
+            .await
+            .ok()
+            .flatten()
+            .map(|u| u.personal_org_id == org.id)
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    Ok(ProfileTemplate {
+        name: org.name,
+        display_name: org.display_name,
+        repos,
+        is_owner,
+        show_invites: is_owner && state.config.registration.allows_invites(),
+    })
+}
+
+#[derive(Deserialize)]
+struct NewRepoForm {
+    name: String,
+    description: Option<String>,
+    visibility: Option<String>,
+}
+
+async fn new_repo_page(
+    AuthUser(user): AuthUser,
+    Path(owner): Path<String>,
+    State(state): State<AppState>,
+) -> Result<NewRepoTemplate, (StatusCode, NotFoundTemplate)> {
+    let org = state
+        .orgs
+        .find_by_name(&owner)
+        .await
+        .ok()
+        .flatten()
+        .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))?;
+
+    if user.personal_org_id != org.id {
+        return Err((StatusCode::NOT_FOUND, NotFoundTemplate));
+    }
+
+    Ok(NewRepoTemplate { error: None })
+}
+
+async fn new_repo_submit(
+    AuthUser(user): AuthUser,
+    Path(owner): Path<String>,
+    State(state): State<AppState>,
+    Form(form): Form<NewRepoForm>,
+) -> Result<Redirect, NewRepoTemplate> {
+    let org = state
+        .orgs
+        .find_by_name(&owner)
+        .await
+        .ok()
+        .flatten()
+        .ok_or(NewRepoTemplate {
+            error: Some("org not found".into()),
+        })?;
+
+    if user.personal_org_id != org.id {
+        return Err(NewRepoTemplate {
+            error: Some("unauthorized".into()),
+        });
+    }
+
+    let visibility = match form.visibility.as_deref() {
+        Some("private") => Visibility::Private,
+        _ => Visibility::Public,
+    };
+
+    let repo_name = form.name.trim().to_string();
+
+    let input = CreateRepoInput {
+        name: form.name,
+        description: form.description.unwrap_or_default(),
+        visibility,
+    };
+
+    match create_repo(&org.id, input, &state.repos).await {
+        Ok(_) => Ok(Redirect::to(&format!("/{}/repo/{}", owner, repo_name))),
+        Err(e) => Err(NewRepoTemplate {
+            error: Some(e.to_string()),
+        }),
+    }
+}
+
+async fn repo_handler(
+    Path((owner, name)): Path<(String, String)>,
+    State(state): State<AppState>,
+) -> Result<RepoTemplate, (StatusCode, NotFoundTemplate)> {
+    let org = state
+        .orgs
+        .find_by_name(&owner)
+        .await
+        .ok()
+        .flatten()
+        .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))?;
+
+    let repo = state
+        .repos
+        .find_by_org_and_name(&org.id, &name)
+        .await
+        .ok()
+        .flatten()
+        .ok_or((StatusCode::NOT_FOUND, NotFoundTemplate))?;
+
+    let visibility = match repo.visibility {
+        Visibility::Public => "public",
+        Visibility::Private => "private",
+    };
+
+    Ok(RepoTemplate {
+        owner,
+        name: repo.name,
+        description: repo.description,
+        visibility: visibility.to_string(),
+    })
 }
 
 pub fn router(state: AppState) -> Router {
@@ -281,6 +451,8 @@ pub fn router(state: AppState) -> Router {
         .route("/logout", get(logout_handler))
         .route("/invites", get(invites_page).post(invites_create))
         .route("/register", get(register_page).post(register_submit))
+        .route("/{owner}/repo/new", get(new_repo_page).post(new_repo_submit))
+        .route("/{owner}/repo/{name}", get(repo_handler))
         .route("/{owner}", get(profile_handler))
         .with_state(state)
 }
