@@ -48,6 +48,14 @@ fn default_listen_addr() -> String {
     "127.0.0.1:3000".into()
 }
 
+fn default_data_dir() -> String {
+    "./data".into()
+}
+
+fn default_ssh_addr() -> String {
+    "127.0.0.1:2222".into()
+}
+
 #[derive(Clone, serde::Deserialize)]
 pub struct AppConfig {
     #[serde(default = "default_registration")]
@@ -62,6 +70,10 @@ pub struct AppConfig {
     pub database_url: String,
     #[serde(default = "default_listen_addr")]
     pub listen_addr: String,
+    #[serde(default = "default_data_dir")]
+    pub data_dir: String,
+    #[serde(default = "default_ssh_addr")]
+    pub ssh_addr: String,
 }
 
 impl Default for AppConfig {
@@ -73,6 +85,8 @@ impl Default for AppConfig {
             owner_username: default_owner_username(),
             database_url: default_database_url(),
             listen_addr: default_listen_addr(),
+            data_dir: default_data_dir(),
+            ssh_addr: default_ssh_addr(),
         }
     }
 }

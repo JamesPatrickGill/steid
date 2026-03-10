@@ -21,6 +21,7 @@ use crate::domain::repository::org_repo::OrgRepository;
 use crate::domain::repository::repo_repo::RepoRepository;
 use crate::domain::repository::user_repo::UserRepository;
 use crate::domain::user::User;
+use crate::infrastructure::git_storage::DiskGitStorage;
 use crate::infrastructure::password::Argon2Hasher;
 use crate::infrastructure::repository::sqlite::{
     SqliteInviteCodeRepo, SqliteMembershipRepo, SqliteOrgRepo, SqliteRepoRepo, SqliteUserRepo,
@@ -35,6 +36,7 @@ pub struct AppState {
     pub memberships: SqliteMembershipRepo,
     pub invites: SqliteInviteCodeRepo,
     pub repos: SqliteRepoRepo,
+    pub git_storage: DiskGitStorage,
     pub hasher: Argon2Hasher,
     pub cookie_key: Key,
     pub config: AppConfig,
@@ -401,9 +403,10 @@ async fn new_repo_submit(
         name: form.name,
         description: form.description.unwrap_or_default(),
         visibility,
+        org_name: org.name.clone(),
     };
 
-    match create_repo(&org.id, input, &state.repos).await {
+    match create_repo(&org.id, input, &state.repos, &state.git_storage).await {
         Ok(_) => Ok(Redirect::to(&format!("/{}/repo/{}", owner, repo_name))),
         Err(e) => Err(NewRepoTemplate {
             error: Some(e.to_string()),

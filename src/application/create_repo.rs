@@ -1,3 +1,4 @@
+use crate::application::port::GitStorage;
 use crate::domain::error::DomainError;
 use crate::domain::id::{OrgId, RepoId};
 use crate::domain::repo::{Repository, Visibility};
@@ -7,12 +8,14 @@ pub struct CreateRepoInput {
     pub name: String,
     pub description: String,
     pub visibility: Visibility,
+    pub org_name: String,
 }
 
 pub async fn create_repo(
     org_id: &OrgId,
     input: CreateRepoInput,
     repos: &impl RepoRepository,
+    git: &impl GitStorage,
 ) -> Result<RepoId, DomainError> {
     let name = input.name.trim().to_string();
 
@@ -39,8 +42,9 @@ pub async fn create_repo(
     }
 
     let id = RepoId::new(uuid::Uuid::new_v4().to_string());
-    let repo = Repository::new(id.clone(), org_id.clone(), name, input.description, input.visibility);
+    let repo = Repository::new(id.clone(), org_id.clone(), name.clone(), input.description, input.visibility);
     repos.save(repo).await?;
+    git.init_bare(&input.org_name, &name)?;
     Ok(id)
 }
 
@@ -48,6 +52,23 @@ pub async fn create_repo(
 mod tests {
     use super::*;
     use crate::infrastructure::repository::in_memory::InMemoryRepoRepo;
+
+    struct StubGitStorage;
+
+    impl GitStorage for StubGitStorage {
+        fn init_bare(&self, _org: &str, _repo: &str) -> Result<(), DomainError> {
+            Ok(())
+        }
+    }
+
+    fn input(name: &str) -> CreateRepoInput {
+        CreateRepoInput {
+            name: name.into(),
+            description: String::new(),
+            visibility: Visibility::Public,
+            org_name: "test-org".into(),
+        }
+    }
 
     #[tokio::test]
     async fn creates_repo_successfully() {
@@ -60,8 +81,10 @@ mod tests {
                 name: "my-repo".into(),
                 description: "A test repo".into(),
                 visibility: Visibility::Public,
+                org_name: "test-org".into(),
             },
             &repos,
+            &StubGitStorage,
         )
         .await
         .unwrap();
@@ -76,38 +99,14 @@ mod tests {
     #[tokio::test]
     async fn rejects_empty_name() {
         let repos = InMemoryRepoRepo::new();
-        let org_id = OrgId::new("org-1");
-
-        let result = create_repo(
-            &org_id,
-            CreateRepoInput {
-                name: "  ".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await;
-
+        let result = create_repo(&OrgId::new("org-1"), input("  "), &repos, &StubGitStorage).await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
     async fn rejects_invalid_characters() {
         let repos = InMemoryRepoRepo::new();
-        let org_id = OrgId::new("org-1");
-
-        let result = create_repo(
-            &org_id,
-            CreateRepoInput {
-                name: "my repo!".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await;
-
+        let result = create_repo(&OrgId::new("org-1"), input("my repo!"), &repos, &StubGitStorage).await;
         assert!(result.is_err());
     }
 
@@ -115,80 +114,23 @@ mod tests {
     async fn rejects_duplicate_name_in_same_org() {
         let repos = InMemoryRepoRepo::new();
         let org_id = OrgId::new("org-1");
-
-        create_repo(
-            &org_id,
-            CreateRepoInput {
-                name: "my-repo".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await
-        .unwrap();
-
-        let result = create_repo(
-            &org_id,
-            CreateRepoInput {
-                name: "my-repo".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await;
-
+        create_repo(&org_id, input("my-repo"), &repos, &StubGitStorage).await.unwrap();
+        let result = create_repo(&org_id, input("my-repo"), &repos, &StubGitStorage).await;
         assert!(result.is_err());
     }
 
     #[tokio::test]
     async fn allows_same_name_in_different_orgs() {
         let repos = InMemoryRepoRepo::new();
-
-        create_repo(
-            &OrgId::new("org-1"),
-            CreateRepoInput {
-                name: "my-repo".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await
-        .unwrap();
-
-        let result = create_repo(
-            &OrgId::new("org-2"),
-            CreateRepoInput {
-                name: "my-repo".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await;
-
+        create_repo(&OrgId::new("org-1"), input("my-repo"), &repos, &StubGitStorage).await.unwrap();
+        let result = create_repo(&OrgId::new("org-2"), input("my-repo"), &repos, &StubGitStorage).await;
         assert!(result.is_ok());
     }
 
     #[tokio::test]
     async fn trims_name_whitespace() {
         let repos = InMemoryRepoRepo::new();
-        let org_id = OrgId::new("org-1");
-
-        let id = create_repo(
-            &org_id,
-            CreateRepoInput {
-                name: "  my-repo  ".into(),
-                description: String::new(),
-                visibility: Visibility::Public,
-            },
-            &repos,
-        )
-        .await
-        .unwrap();
-
+        let id = create_repo(&OrgId::new("org-1"), input("  my-repo  "), &repos, &StubGitStorage).await.unwrap();
         let repo = repos.find_by_id(&id).await.unwrap().unwrap();
         assert_eq!(repo.name, "my-repo");
     }
@@ -196,20 +138,19 @@ mod tests {
     #[tokio::test]
     async fn creates_private_repo() {
         let repos = InMemoryRepoRepo::new();
-        let org_id = OrgId::new("org-1");
-
         let id = create_repo(
-            &org_id,
+            &OrgId::new("org-1"),
             CreateRepoInput {
                 name: "secret".into(),
                 description: String::new(),
                 visibility: Visibility::Private,
+                org_name: "test-org".into(),
             },
             &repos,
+            &StubGitStorage,
         )
         .await
         .unwrap();
-
         let repo = repos.find_by_id(&id).await.unwrap().unwrap();
         assert_eq!(repo.visibility, Visibility::Private);
     }

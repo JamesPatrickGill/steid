@@ -3,6 +3,7 @@ name = "steid"
 version = "0.1.0"
 edition = "2024"
 
+
 [dependencies]
 askama = "0.15"
 askama_web = { version = "0.15", features = ["axum-0.8"] }
@@ -15,3 +16,11 @@ sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }
 argon2 = "0.5"
+russh = "0.57"
+rand = "0.8"
+gix = { git = "https://github.com/JamesPatrickGill/gitoxide", branch = "main", default-features = false }
+gix-serve = { git = "https://github.com/JamesPatrickGill/gitoxide", branch = "main", features = ["sha1", "blocking-server"] }
+gix-ref = { git = "https://github.com/JamesPatrickGill/gitoxide", branch = "main" }
+gix-hash = { git = "https://github.com/JamesPatrickGill/gitoxide", branch = "main" }
+gix-odb = { git = "https://github.com/JamesPatrickGill/gitoxide", branch = "main" }
+gix-transport = { git = "https://github.com/JamesPatrickGill/gitoxide", branch = "main" }
